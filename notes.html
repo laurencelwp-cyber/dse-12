@@ -150,6 +150,17 @@ header h1{cursor:pointer;-webkit-user-select:none;user-select:none}
 .badge.egg-badge{background:#f3e8ff;border-color:#b794e0;color:#5b2d91}
 .egg-hidden-box{margin:10px 0;padding:12px;border:1px dashed #b794e0;border-radius:12px;background:#faf6ff}
 .egg-hidden-box .btn{background:#7b4fc0;color:#fff}
+
+/* 帶走進度 */
+.sync-box{margin-top:12px;padding:12px;background:#f4f7ff;border:1px solid #c9d4ee;border-radius:12px}
+.sync-box summary{font-weight:700;cursor:pointer;font-size:15px;min-height:44px;display:flex;align-items:center}
+.sync-box p{margin:8px 0;font-size:13px;line-height:1.55;color:#24324a}
+.sync-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.sync-actions .btn{width:100%;margin:0}
+.sync-box textarea{display:block;width:100%;min-height:88px;margin:8px 0;border:1px solid #c9d4ee;border-radius:10px;padding:8px;font-size:16px;line-height:1.4;font-family:ui-monospace,Menlo,monospace;color:#1c2433;background:#fff;word-break:break-all}
+.sync-status{font-size:13px;color:#1f4f8a;margin-top:6px;line-height:1.45}
+.sync-file{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);border:0}
+.sync-err{background:#fdecea;color:#7a1f16;border:1px solid #e3b0a6;border-radius:12px;padding:10px 14px;margin-bottom:10px;font-weight:600}
 </style>
 </head>
 <body>
@@ -159,7 +170,7 @@ header h1{cursor:pointer;-webkit-user-select:none;user-select:none}
  <button class="btn ghost" id="homeBtn" style="display:none">首頁</button>
 </header>
 <main id="app"></main>
-<footer>題目按十二篇範文常見考法編寫，涵蓋語譯、字詞、內容與手法。離線使用，進度存於本機。</footer>
+<footer>題目按十二篇範文常見考法編寫，涵蓋語譯、字詞、內容與手法。離線使用，進度存在這部裝置。換手機或電腦時，用首頁的「帶走進度」。</footer>
 <div class="layout-switch" id="layoutSwitch" role="group" aria-label="選擇版面"><button type="button" data-lay="desktop">電腦版</button><button type="button" data-lay="mobile">手機版</button></div>
 <script>
 const TEXTS = [["01","論仁、論孝、論君子"],["02","魚我所欲也"],["03","逍遙遊（節錄）"],["04","勸學（節錄）"],["05","廉頗藺相如列傳（節錄）"],["06","出師表"],["07","師說"],["08","始得西山宴遊記"],["09","岳陽樓記"],["10","六國論"],["11","山居秋暝"],["12","月下獨酌"],["13","登樓"],["14","念奴嬌"],["15","聲聲慢"],["16","青玉案"]];
@@ -844,6 +855,7 @@ function home(){
   html += '<button class="btn ghost" type="button" id="redoStarHome"'+(starCount()?"":" disabled")+'>重做星號題目（'+starCount()+'）</button>';
   html += '<button class="btn ghost" type="button" id="viewHist">成績紀錄</button>';
   html += '</div>';
+  html += syncPanelHtml();
   html += '<div class="reset-box" id="resetBox"><button class="btn block reset-btn" type="button" id="resetAllBtn">全部重設</button><div class="meta reset-note">清除成績紀錄、錯題本、星標、已做紀錄、徽章、每日挑戰紀錄、版面選擇及彩蛋紀錄（隱藏徽章、隱藏題解鎖、今日四式標記等），題目不受影響。</div></div>';
   html += '<div class="layout-home"><b>畫面版面</b><span class="layout-switch" role="group" aria-label="選擇版面"><button type="button" data-lay="desktop">電腦版</button><button type="button" data-lay="mobile">手機版</button></span></div>';
   html += '</div>';
@@ -885,6 +897,7 @@ function home(){
   var db=app.querySelector("#dailyBtn"); if(db) db.onclick=startDaily;
   var rb=app.querySelector("#resetAllBtn"); if(rb) rb.onclick=showResetConfirm;
   bindPassageReset();
+  bindSyncPanel();
   eggDecorateHome();
   var dailyRadios=app.querySelectorAll("#dailyOpts input");
   for(var dr=0;dr<dailyRadios.length;dr++){(function(inp){ inp.onchange=function(){ state.dailySize=parseInt(inp.value,10); save(); }; })(dailyRadios[dr])}
@@ -1785,8 +1798,822 @@ function eggDecorateResult(mode, items, log){
   });
 }
 
+// 帶走進度：進度碼由學生自己保存，可在另一部裝置合併。不經登入，也不把進度寫進這個網站。
+var SYNC_MODES=["yuyi","ci","nei","shou","mix"];
+function syncEach(obj, fn){
+  if(!obj || typeof obj!=="object") return;
+  Object.keys(obj).forEach(function(k){
+    if(k==="__proto__" || k==="constructor" || k==="prototype") return;
+    fn(k, obj[k]);
+  });
+}
+function syncCount(n){
+  n=Number(n);
+  if(!isFinite(n) || n<=0) return 0;
+  n=Math.floor(n);
+  return n>10000000?10000000:n;
+}
+function syncAt(n){
+  n=Number(n);
+  if(!isFinite(n) || n<=0 || n>1e14) return 0;
+  return Math.floor(n);
+}
+function syncWeakCopy(src){
+  var o={};
+  syncEach(src, function(k, v){ var n=syncCount(v); if(n) o[k]=n; });
+  return o;
+}
+function syncUtf8(str){
+  str=String(str);
+  if(typeof TextEncoder==="function") return new TextEncoder().encode(str);
+  var bin=unescape(encodeURIComponent(str));
+  var out=new Uint8Array(bin.length);
+  for(var i=0;i<bin.length;i++) out[i]=bin.charCodeAt(i)&255;
+  return out;
+}
+function syncUtf8d(bytes){
+  if(typeof TextDecoder==="function") return new TextDecoder("utf-8").decode(bytes);
+  var s="";
+  for(var i=0;i<bytes.length;i++) s+=String.fromCharCode(bytes[i]);
+  try{ return decodeURIComponent(escape(s)); }catch(e){ return s; }
+}
+function syncB64(bytes){
+  if(!bytes || !bytes.length) return "";
+  var s="";
+  for(var i=0;i<bytes.length;i++) s+=String.fromCharCode(bytes[i]);
+  return btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,"");
+}
+function syncB64d(str){
+  if(!str) return new Uint8Array(0);
+  str=String(str).replace(/-/g,"+").replace(/_/g,"/");
+  while(str.length%4) str+="=";
+  var bin=atob(str);
+  var out=new Uint8Array(bin.length);
+  for(var i=0;i<bin.length;i++) out[i]=bin.charCodeAt(i)&255;
+  return out;
+}
+function syncPackBits(ids, n){
+  var len=Math.ceil(n/8), arr=new Uint8Array(len), end=0;
+  for(var i=0;i<ids.length;i++){
+    var id=ids[i];
+    if(id!==(id|0) || id<0 || id>=n) continue;
+    arr[id>>3]|=(1<<(id&7));
+    if((id>>3)+1>end) end=(id>>3)+1;
+  }
+  return syncB64(arr.subarray(0, end));
+}
+function syncUnpackBits(b64, n){
+  var arr=syncB64d(b64), ids=[], i, byte;
+  for(i=0;i<n;i++){
+    byte=(i>>3)<arr.length ? arr[i>>3] : 0;
+    if(byte & (1<<(i&7))) ids.push(i);
+  }
+  return ids;
+}
+function syncCatalogSum(list){
+  var h=0x811c9dc5;
+  function mix(s){
+    s=String(s);
+    for(var i=0;i<s.length;i++){
+      h^=s.charCodeAt(i);
+      h=Math.imul(h, 0x01000193);
+    }
+    h^=0x7c;
+    h=Math.imul(h, 0x01000193);
+  }
+  mix(list.length);
+  for(var i=0;i<list.length;i++){ mix(list[i].it.t); mix(list[i].it.q); }
+  return ("00000000"+((h>>>0).toString(16))).slice(-8);
+}
+function syncCatalog(){
+  if(syncCatalog.done) return syncCatalog.done;
+  var list=[], tq={};
+  ["yuyi","ci","nei","shou"].forEach(function(m){
+    var arr=BANKS[m]||[];
+    for(var i=0;i<arr.length;i++){
+      var it=arr[i];
+      var id=list.length;
+      list.push({it:it});
+      var k=it.t+"\n"+it.q;
+      if(!Object.prototype.hasOwnProperty.call(tq, k)) tq[k]=id;
+    }
+  });
+  syncCatalog.done={list:list, tq:tq, n:list.length, sum:syncCatalogSum(list)};
+  return syncCatalog.done;
+}
+function syncRef(cat, key){
+  var parts=String(key).split("|");
+  if(parts.length<3) return null;
+  var mode=parts[0], t=parts[1], q=parts.slice(2).join("|");
+  var mi=SYNC_MODES.indexOf(mode);
+  if(mi<0) return null;
+  if(!Object.prototype.hasOwnProperty.call(cat.tq, t+"\n"+q)) return null;
+  var id=cat.tq[t+"\n"+q];
+  return {id:id, mi:mi, mode:mode, it:cat.list[id].it};
+}
+function syncSplitTQ(k){
+  k=String(k);
+  var i=k.indexOf("|");
+  if(i<=0) return null;
+  return {t:k.slice(0,i), q:k.slice(i+1)};
+}
+function syncSnap(mode, it, pick, at){
+  var o={mode:mode, t:it.t, q:it.q, a:it.a, o:(it.o||[]).slice(), e:it.e||"", oe:it.oe||null, p:it.p||null};
+  if(pick) o.pick=pick;
+  if(at) o.at=at;
+  return o;
+}
+function syncPickIndex(it, pick){
+  if(!pick) return -1;
+  var o=it.o||[];
+  return o.indexOf(pick);
+}
+function syncSelectedIsAll(s){
+  var sel=s && s.selected;
+  if(!Array.isArray(sel)) return false;
+  for(var i=0;i<TEXTS.length;i++){ if(sel.indexOf(TEXTS[i][0])<0) return false; }
+  return true;
+}
+function syncSettingsCustom(s){
+  if(!s) return false;
+  if(s.skipAnswered) return true;
+  if(s.roundSize!==12) return true;
+  if(s.livesMax!==3) return true;
+  if(s.dailySize!==10) return true;
+  return !syncSelectedIsAll(s);
+}
+function syncApplySettings(out, src){
+  out.skipAnswered=!!src.skipAnswered;
+  out.roundSize=src.roundSize;
+  out.livesMax=src.livesMax||3;
+  out.dailySize=src.dailySize||10;
+  out.selected=Array.isArray(src.selected)?src.selected.slice():[];
+}
+function syncChooseSettings(preferred, fallback){
+  if(syncSettingsCustom(preferred) || !syncSettingsCustom(fallback)) return preferred;
+  return fallback;
+}
+function progressWeight(s){
+  if(!s) return 0;
+  var n=0;
+  syncEach(s.answered, function(m, bag){ syncEach(bag, function(k, v){ if(v) n++; }); });
+  n+=Object.keys(s.wrong||{}).length*2;
+  n+=Object.keys(s.starred||{}).length*2;
+  n+=Object.keys(s.mastery||{}).length;
+  n+=(s.history||[]).length;
+  n+=(s.practiceDays||[]).length;
+  n+=Object.keys(s.badges||{}).length;
+  syncEach(s.chapProg, function(t, cp){ n+=(cp && cp.done)||0; });
+  if(s.daily && ((s.daily.rounds||0)>0 || s.daily.done)) n+=1;
+  if(s.egg && (s.egg.titleFound || (s.egg.hidden && s.egg.hidden.unlocked))) n+=1;
+  var s12=s.egg && s.egg.streak12Texts;
+  if(s12 && Object.keys(s12).length) n+=1;
+  return n;
+}
+function syncClone(s){ return JSON.parse(JSON.stringify(s)); }
+function syncCompact(s){
+  var cat=syncCatalog();
+  var ans=[], seenIds=[[],[],[],[],[]], ansExtra={}, seenExtra=[];
+  SYNC_MODES.forEach(function(mode, mi){
+    var ids=[];
+    var bag=(s.answered&&s.answered[mode])||{};
+    syncEach(bag, function(k, v){
+      if(!v) return;
+      var ref=syncRef(cat, k);
+      if(!ref || ref.mi!==mi){
+        ansExtra[mode]=ansExtra[mode]||[];
+        if(ansExtra[mode].length<8000) ansExtra[mode].push(k);
+        return;
+      }
+      ids.push(ref.id);
+    });
+    ans.push(syncPackBits(ids, cat.n));
+  });
+  syncEach(s.chapProg, function(t, cp){
+    syncEach(cp && cp.seen, function(k, v){
+      if(!v) return;
+      var ref=syncRef(cat, k);
+      if(!ref){
+        if(seenExtra.length<8000) seenExtra.push([t, k]);
+        return;
+      }
+      seenIds[ref.mi].push(ref.id);
+    });
+  });
+  var seen=seenIds.map(function(ids){ return syncPackBits(ids, cat.n); });
+  var wrong=[], star=[], mast=[], xWrong=[], xStar=[], xMast=[];
+  syncEach(s.wrong, function(k, w){
+    if(!w || typeof w!=="object") return;
+    var ref=syncRef(cat, k);
+    var pi=ref?syncPickIndex(ref.it, w.pick):-1;
+    if(!ref || (w.pick && pi<0)){
+      if(xWrong.length<8000) xWrong.push(w);
+      return;
+    }
+    wrong.push([ref.id, ref.mi, pi, syncAt(w.at)]);
+  });
+  syncEach(s.starred, function(k, w){
+    if(!w || typeof w!=="object") return;
+    var ref=syncRef(cat, k);
+    if(!ref){ if(xStar.length<8000) xStar.push(w); return; }
+    star.push([ref.id, ref.mi]);
+  });
+  syncEach(s.mastery, function(k, v){
+    var n=syncCount(v);
+    if(!n) return;
+    var ref=syncRef(cat, k);
+    if(!ref){ if(xMast.length<8000) xMast.push([k, n]); return; }
+    mast.push([ref.id, ref.mi, n]);
+  });
+  var chap={};
+  syncEach(s.chapProg, function(t, cp){
+    if(!cp) return;
+    var d=syncCount(cp.done), c=syncCount(cp.correct), w=syncCount(cp.wrong);
+    if(d||c||w) chap[t]=[d, c, w];
+  });
+  var scores={};
+  syncEach(s.scores, function(k, sc){
+    if(!sc || typeof sc!=="object") return;
+    scores[String(k).slice(0,40)]=[syncCount(sc.plays), syncCount(sc.best)];
+  });
+  var badges={};
+  syncEach(s.badges, function(k, v){
+    if(k==="mastered"){ var n=syncCount(v); if(n) badges.mastered=n; }
+    else if(v) badges[k]=1;
+  });
+  var hist=[];
+  (s.history||[]).slice(-HISTORY_MAX).forEach(function(h){
+    if(!h || typeof h!=="object") return;
+    hist.push({at:syncAt(h.at), mode:String(h.mode||"").slice(0,40), correct:syncCount(h.correct), total:syncCount(h.total), streak:syncCount(h.streak), bonus:syncCount(h.bonus), livesLeft:syncCount(h.livesLeft)});
+  });
+  var days=[];
+  (s.practiceDays||[]).forEach(function(d){
+    if(typeof d==="string" && /^\d{4}-\d{2}-\d{2}$/.test(d) && days.indexOf(d)<0) days.push(d);
+  });
+  days.sort();
+  if(days.length>60) days=days.slice(-60);
+  var usedIds=[], usedExtra=[];
+  var daily=s.daily||{};
+  (daily.used||[]).forEach(function(k){
+    if(typeof k!=="string") return;
+    var sp=syncSplitTQ(k);
+    var id=sp && Object.prototype.hasOwnProperty.call(cat.tq, sp.t+"\n"+sp.q) ? cat.tq[sp.t+"\n"+sp.q] : null;
+    if(id==null){ if(usedExtra.length<8000) usedExtra.push(k); return; }
+    usedIds.push(id);
+  });
+  var egg=s.egg||{};
+  var s12=[];
+  syncEach(egg.streak12Texts, function(t, v){ if(v) s12.push(t); });
+  var modes={};
+  syncEach(egg.modesByDay, function(day, bag){
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(day)) return;
+    var o={};
+    syncEach(bag, function(m, v){ if(v) o[String(m).slice(0,20)]=1; });
+    modes[day]=o;
+  });
+  var hid=egg.hidden||{};
+  var data={
+    v:1, sum:cat.sum, n:cat.n,
+    sel:Array.isArray(s.selected)?s.selected.slice():[],
+    skip:s.skipAnswered?1:0,
+    rs:s.roundSize, lives:s.livesMax||3, dsz:s.dailySize||10,
+    ans:ans, seen:seen, wrong:wrong, star:star, mast:mast, chap:chap,
+    scores:scores, badges:badges, hist:hist, days:days,
+    weakT:syncWeakCopy(s.weak&&s.weak.text), weakM:syncWeakCopy(s.weak&&s.weak.mode),
+    daily:{date:typeof daily.date==="string"?daily.date:"", done:daily.done?1:0, rounds:syncCount(daily.rounds), bits:syncPackBits(usedIds, cat.n), extra:usedExtra},
+    egg:{title:egg.titleFound?1:0, s12:s12, hid:[typeof hid.date==="string"?hid.date:"", hid.unlocked?1:0], days:modes}
+  };
+  var x={};
+  if(Object.keys(ansExtra).length) x.ans=ansExtra;
+  if(seenExtra.length) x.seen=seenExtra;
+  if(xWrong.length) x.wrong=xWrong;
+  if(xStar.length) x.star=xStar;
+  if(xMast.length) x.mast=xMast;
+  if(Object.keys(x).length) data.x=x;
+  return data;
+}
+function syncEncode(s){
+  return "DSE12.1."+syncB64(syncUtf8(JSON.stringify(syncCompact(s||state))));
+}
+function syncDecode(text){
+  if(text==null) return null;
+  var raw=String(text).replace(/^\uFEFF/, "");
+  if(raw.length>2000000) return null;
+  var flat=raw.replace(/\s+/g, "");
+  var m=flat.match(/DSE12\.1\.([A-Za-z0-9_-]+)/);
+  if(!m) return null;
+  try{
+    var json=syncUtf8d(syncB64d(m[1]));
+    if(!json || json.length>2000000) return null;
+    var data=JSON.parse(json);
+    if(!data || typeof data!=="object" || data.v!==1) return null;
+    return data;
+  }catch(e){ return null; }
+}
+function syncKey(mode, it){ return mode+"|"+it.t+"|"+it.q; }
+function syncExpand(data){
+  var cat=syncCatalog();
+  if(!data || data.v!==1 || data.sum!==cat.sum || data.n!==cat.n) return {error:"version"};
+  var raw={
+    splitPoemCi:1,
+    answered:{}, wrong:{}, starred:{}, mastery:{},
+    chapProg:{}, scores:{}, badges:{}, history:[], practiceDays:[],
+    weak:{text:{}, mode:{}},
+    selected:Array.isArray(data.sel)?data.sel.slice():[],
+    skipAnswered:!!data.skip,
+    roundSize:data.rs, livesMax:syncCount(data.lives)||3, dailySize:syncCount(data.dsz)||10
+  };
+  function putAnswer(mode, it){
+    raw.answered[mode]=raw.answered[mode]||{};
+    raw.answered[mode][syncKey(mode, it)]=1;
+  }
+  function putSeen(it, mode){
+    var t=it.t;
+    raw.chapProg[t]=raw.chapProg[t]||{done:0, correct:0, wrong:0, seen:{}};
+    raw.chapProg[t].seen[syncKey(mode, it)]=1;
+  }
+  var ans=data.ans||[], seen=data.seen||[];
+  SYNC_MODES.forEach(function(mode, mi){
+    syncUnpackBits(ans[mi]||"", cat.n).forEach(function(id){
+      var it=cat.list[id] && cat.list[id].it;
+      if(it) putAnswer(mode, it);
+    });
+    syncUnpackBits(seen[mi]||"", cat.n).forEach(function(id){
+      var it=cat.list[id] && cat.list[id].it;
+      if(it) putSeen(it, mode);
+    });
+  });
+  (data.wrong||[]).forEach(function(row){
+    if(!Array.isArray(row)) return;
+    var id=row[0], mi=row[1], pi=row[2], at=syncAt(row[3]);
+    var mode=SYNC_MODES[mi], it=cat.list[id] && cat.list[id].it;
+    if(!mode || !it) return;
+    var pick=(pi>=0 && it.o && it.o[pi]!=null) ? it.o[pi] : "";
+    raw.wrong[syncKey(mode, it)]=syncSnap(mode, it, pick, at);
+  });
+  (data.star||[]).forEach(function(row){
+    if(!Array.isArray(row)) return;
+    var mode=SYNC_MODES[row[1]], it=cat.list[row[0]] && cat.list[row[0]].it;
+    if(!mode || !it) return;
+    raw.starred[syncKey(mode, it)]=syncSnap(mode, it);
+  });
+  (data.mast||[]).forEach(function(row){
+    if(!Array.isArray(row)) return;
+    var mode=SYNC_MODES[row[1]], it=cat.list[row[0]] && cat.list[row[0]].it;
+    var n=syncCount(row[2]);
+    if(!mode || !it || !n) return;
+    raw.mastery[syncKey(mode, it)]=n;
+  });
+  syncEach(data.chap, function(t, arr){
+    if(!Array.isArray(arr)) return;
+    raw.chapProg[t]=raw.chapProg[t]||{done:0, correct:0, wrong:0, seen:{}};
+    raw.chapProg[t].correct=syncCount(arr[1]);
+    raw.chapProg[t].wrong=syncCount(arr[2]);
+    raw.chapProg[t].done=syncCount(arr[0]);
+  });
+  syncEach(raw.chapProg, function(t, cp){
+    cp.done=Math.max(cp.done||0, Object.keys(cp.seen||{}).length);
+  });
+  syncEach(data.scores, function(k, arr){
+    if(!Array.isArray(arr)) return;
+    raw.scores[String(k).slice(0,40)]={plays:syncCount(arr[0]), best:syncCount(arr[1])};
+  });
+  syncEach(data.badges, function(k, v){
+    if(k==="mastered"){ var n=syncCount(v); if(n) raw.badges.mastered=n; }
+    else if(v) raw.badges[k]=1;
+  });
+  (data.hist||[]).forEach(function(h){
+    if(!h || typeof h!=="object" || raw.history.length>=HISTORY_MAX) return;
+    raw.history.push({at:syncAt(h.at), mode:String(h.mode||"").slice(0,40), correct:syncCount(h.correct), total:syncCount(h.total), streak:syncCount(h.streak), bonus:syncCount(h.bonus), livesLeft:syncCount(h.livesLeft)});
+  });
+  (data.days||[]).forEach(function(d){
+    if(typeof d==="string" && /^\d{4}-\d{2}-\d{2}$/.test(d) && raw.practiceDays.indexOf(d)<0) raw.practiceDays.push(d);
+  });
+  syncEach(data.weakT, function(k, v){ var n=syncCount(v); if(n) raw.weak.text[k]=n; });
+  syncEach(data.weakM, function(k, v){ var n=syncCount(v); if(n) raw.weak.mode[k]=n; });
+  var daily=data.daily||{};
+  var used=[];
+  syncUnpackBits(daily.bits||"", cat.n).forEach(function(id){
+    var it=cat.list[id] && cat.list[id].it;
+    if(it) used.push(it.t+"|"+it.q);
+  });
+  (daily.extra||[]).forEach(function(k){ if(typeof k==="string" && used.indexOf(k)<0) used.push(k); });
+  raw.daily={date:typeof daily.date==="string"?daily.date:"", done:!!daily.done, rounds:syncCount(daily.rounds), used:used};
+  var egg=data.egg||{};
+  var hid=Array.isArray(egg.hid)?egg.hid:[];
+  raw.egg={titleFound:!!egg.title, streak12Texts:{}, hidden:{date:typeof hid[0]==="string"?hid[0]:"", unlocked:!!hid[1]}, modesByDay:{}};
+  (egg.s12||[]).forEach(function(t){ if(typeof t==="string") raw.egg.streak12Texts[t]=1; });
+  syncEach(egg.days, function(day, bag){
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(day)) return;
+    raw.egg.modesByDay[day]={};
+    syncEach(bag, function(m, v){ if(v) raw.egg.modesByDay[day][m]=1; });
+  });
+  var x=data.x||{};
+  syncEach(x.ans, function(mode, keys){
+    if(SYNC_MODES.indexOf(mode)<0 || !Array.isArray(keys)) return;
+    raw.answered[mode]=raw.answered[mode]||{};
+    keys.forEach(function(k){ if(typeof k==="string") raw.answered[mode][k]=1; });
+  });
+  (x.seen||[]).forEach(function(row){
+    if(!Array.isArray(row) || typeof row[0]!=="string" || typeof row[1]!=="string") return;
+    raw.chapProg[row[0]]=raw.chapProg[row[0]]||{done:0, correct:0, wrong:0, seen:{}};
+    raw.chapProg[row[0]].seen[row[1]]=1;
+    var cp=raw.chapProg[row[0]];
+    cp.done=Math.max(cp.done||0, Object.keys(cp.seen).length);
+  });
+  (x.wrong||[]).forEach(function(w){
+    if(!w || typeof w!=="object" || typeof w.q!=="string" || typeof w.t!=="string") return;
+    var mode=typeof w.mode==="string"?w.mode:"nei";
+    raw.wrong[mode+"|"+w.t+"|"+w.q]=w;
+  });
+  (x.star||[]).forEach(function(w){
+    if(!w || typeof w!=="object" || typeof w.q!=="string" || typeof w.t!=="string") return;
+    var mode=typeof w.mode==="string"?w.mode:"nei";
+    raw.starred[mode+"|"+w.t+"|"+w.q]=w;
+  });
+  (x.mast||[]).forEach(function(row){
+    if(!Array.isArray(row) || typeof row[0]!=="string") return;
+    var n=syncCount(row[1]);
+    if(n) raw.mastery[row[0]]=n;
+  });
+  return {state:normalizeState(raw)};
+}
+function mergeAnswered(a, b){
+  var o={};
+  function take(src){
+    syncEach(src, function(m, bag){
+      o[m]=o[m]||{};
+      syncEach(bag, function(k, v){ if(v) o[m][k]=1; });
+    });
+  }
+  take(a); take(b);
+  return o;
+}
+function mergeSnapMap(a, b, useAt){
+  var o={};
+  function take(src){
+    syncEach(src, function(k, w){
+      if(!w || typeof w!=="object") return;
+      if(!o[k]){ o[k]=syncClone(w); return; }
+      if(useAt && syncAt(w.at)>syncAt(o[k].at)) o[k]=syncClone(w);
+    });
+  }
+  take(a); take(b);
+  return o;
+}
+function mergeMaxNum(a, b){
+  var o={};
+  function take(src){
+    syncEach(src, function(k, v){
+      var n=syncCount(v);
+      if(n && (!o[k] || n>o[k])) o[k]=n;
+    });
+  }
+  take(a); take(b);
+  return o;
+}
+function mergeChap(a, b){
+  var ids={};
+  syncEach(a, function(t){ ids[t]=1; });
+  syncEach(b, function(t){ ids[t]=1; });
+  var o={};
+  syncEach(ids, function(t){
+    var x=(a&&a[t])||{}, y=(b&&b[t])||{}, seen={};
+    syncEach(x.seen, function(k, v){ if(v) seen[k]=1; });
+    syncEach(y.seen, function(k, v){ if(v) seen[k]=1; });
+    o[t]={
+      done:Math.max(syncCount(x.done), syncCount(y.done), Object.keys(seen).length),
+      correct:Math.max(syncCount(x.correct), syncCount(y.correct)),
+      wrong:Math.max(syncCount(x.wrong), syncCount(y.wrong)),
+      seen:seen
+    };
+  });
+  return o;
+}
+function mergeScores(a, b){
+  var o={};
+  function take(src){
+    syncEach(src, function(k, sc){
+      if(!sc || typeof sc!=="object") return;
+      if(!o[k]) o[k]={plays:0, best:0};
+      o[k].plays=Math.max(o[k].plays, syncCount(sc.plays));
+      o[k].best=Math.max(o[k].best, syncCount(sc.best));
+    });
+  }
+  take(a); take(b);
+  return o;
+}
+function mergeBadges(a, b){
+  var o={};
+  function take(src){
+    syncEach(src, function(k, v){
+      if(k==="mastered"){ var n=syncCount(v); if(n> (o.mastered||0)) o.mastered=n; }
+      else if(v) o[k]=1;
+    });
+  }
+  take(a); take(b);
+  return o;
+}
+function mergeHistory(a, b){
+  var seen={}, out=[];
+  (a||[]).concat(b||[]).forEach(function(h){
+    if(!h || typeof h!=="object") return;
+    var key=[h.at, h.mode, h.correct, h.total, h.streak, h.bonus, h.livesLeft].join("|");
+    if(seen[key]) return;
+    seen[key]=1;
+    out.push({at:syncAt(h.at), mode:String(h.mode||"").slice(0,40), correct:syncCount(h.correct), total:syncCount(h.total), streak:syncCount(h.streak), bonus:syncCount(h.bonus), livesLeft:syncCount(h.livesLeft)});
+  });
+  out.sort(function(x, y){ return (x.at||0)-(y.at||0); });
+  if(out.length>HISTORY_MAX) out=out.slice(-HISTORY_MAX);
+  return out;
+}
+function mergeDays(a, b){
+  var m={};
+  (a||[]).concat(b||[]).forEach(function(d){ if(typeof d==="string" && /^\d{4}-\d{2}-\d{2}$/.test(d)) m[d]=1; });
+  var arr=Object.keys(m).sort();
+  if(arr.length>60) arr=arr.slice(-60);
+  return arr;
+}
+function mergeWeak(a, b){
+  function mm(x, y){
+    var o={};
+    [x, y].forEach(function(src){
+      syncEach(src, function(k, v){
+        var n=syncCount(v);
+        if(n && (!o[k] || n>o[k])) o[k]=n;
+      });
+    });
+    return o;
+  }
+  a=a||{}; b=b||{};
+  return {text:mm(a.text, b.text), mode:mm(a.mode, b.mode)};
+}
+function mergeDaily(a, b){
+  a=a&&typeof a==="object"?a:{}; b=b&&typeof b==="object"?b:{};
+  var today=todayStr();
+  function rank(d){ if(d.date===today) return 2; if(d.date) return 1; return 0; }
+  var pick=a.date===b.date ? (a.date||"") : (rank(b)>rank(a) ? b.date : (rank(a)>rank(b) ? a.date : ((b.date||"")>(a.date||"")?b.date:a.date)));
+  var used={}, rounds=0, done=false;
+  [a, b].forEach(function(d){
+    if((d.date||"")!==(pick||"")) return;
+    (d.used||[]).forEach(function(k){ if(typeof k==="string") used[k]=1; });
+    rounds=Math.max(rounds, syncCount(d.rounds));
+    if(d.done) done=true;
+  });
+  return {date:pick||"", done:done, used:Object.keys(used), rounds:rounds};
+}
+function mergeEgg(a, b){
+  a=a||{}; b=b||{};
+  var streak={};
+  [a.streak12Texts, b.streak12Texts].forEach(function(src){ syncEach(src, function(k, v){ if(v) streak[k]=1; }); });
+  var ha=a.hidden||{}, hb=b.hidden||{};
+  var hidden;
+  if((ha.date||"")==(hb.date||"")) hidden={date:ha.date||"", unlocked:!!(ha.unlocked||hb.unlocked)};
+  else {
+    var today=todayStr();
+    var pick=(hb.date===today && ha.date!==today)?hb:((ha.date===today || (ha.date||"")>=(hb.date||""))?ha:hb);
+    hidden={date:pick.date||"", unlocked:!!pick.unlocked};
+  }
+  var modes={};
+  [a.modesByDay, b.modesByDay].forEach(function(src){
+    syncEach(src, function(day, bag){
+      modes[day]=modes[day]||{};
+      syncEach(bag, function(m, v){ if(v) modes[day][m]=1; });
+    });
+  });
+  return {titleFound:!!(a.titleFound||b.titleFound), hidden:hidden, streak12Texts:streak, modesByDay:modes};
+}
+function mergeProgress(local, incoming){
+  var a=local, b=incoming;
+  var wa=progressWeight(a), wb=progressWeight(b);
+  if(wa===0 && wb===0){
+    var empty=syncClone(a);
+    syncApplySettings(empty, syncChooseSettings(b, a));
+    empty.splitPoemCi=1;
+    return empty;
+  }
+  if(wa===0 || wb===0){
+    var src=wa===0?b:a, other=wa===0?a:b;
+    var one=syncClone(src);
+    syncApplySettings(one, syncChooseSettings(src, other));
+    one.splitPoemCi=1;
+    return one;
+  }
+  var primary=wb>wa?b:a, secondary=primary===a?b:a;
+  var out=syncClone(primary);
+  out.splitPoemCi=1;
+  syncApplySettings(out, syncChooseSettings(primary, secondary));
+  out.answered=mergeAnswered(a.answered, b.answered);
+  out.wrong=mergeSnapMap(a.wrong, b.wrong, true);
+  out.starred=mergeSnapMap(a.starred, b.starred, false);
+  out.mastery=mergeMaxNum(a.mastery, b.mastery);
+  out.chapProg=mergeChap(a.chapProg, b.chapProg);
+  out.scores=mergeScores(a.scores, b.scores);
+  out.badges=mergeBadges(a.badges, b.badges);
+  out.history=mergeHistory(a.history, b.history);
+  out.practiceDays=mergeDays(a.practiceDays, b.practiceDays);
+  out.weak=mergeWeak(a.weak, b.weak);
+  out.daily=mergeDaily(a.daily, b.daily);
+  out.egg=mergeEgg(a.egg, b.egg);
+  return out;
+}
+function applySyncText(text){
+  var data, exp, merged, next;
+  try{
+    data=syncDecode(text);
+    if(!data) return {ok:false, msg:"讀不到這份進度碼。請貼上完整的進度碼，或改用進度檔。"};
+    exp=syncExpand(data);
+    if(!exp || exp.error) return {ok:false, msg:"這份進度碼和現在的題目對不上。請重新載入兩邊的網頁，再用仍有進度的那部裝置按一次「複製進度碼」。這部裝置的進度沒有改動。"};
+    merged=mergeProgress(state, exp.state);
+    next=normalizeState(merged);
+  }catch(e){
+    return {ok:false, msg:"合併時發生問題，這部裝置的進度沒有改動。"};
+  }
+  state=next;
+  save();
+  return {ok:true, msg:"已合併進度。兩邊做過的題、錯題、星號、成績、徽章和篇章進度都保留了。"};
+}
+function syncSetStatus(msg){
+  var st=app.querySelector("#syncStatus");
+  if(st) st.textContent=msg||"";
+}
+function syncSelectBox(ta){
+  try{
+    ta.focus();
+    ta.select();
+    ta.setSelectionRange(0, ta.value.length);
+  }catch(e){}
+}
+function syncCopyText(text){
+  var ta=app.querySelector("#syncCode");
+  if(ta){ ta.value=text; syncSelectBox(ta); }
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    return navigator.clipboard.writeText(text).then(function(){ return true; }, function(){
+      try{ return document.execCommand("copy"); }catch(e){ return false; }
+    });
+  }
+  try{ return Promise.resolve(!!document.execCommand("copy")); }catch(e){ return Promise.resolve(false); }
+}
+function syncWithCode(fn){
+  var code="";
+  try{ code=syncEncode(state); }
+  catch(e){ syncSetStatus("未能產生進度碼，請再試一次。這部裝置的進度仍在。"); return; }
+  fn(code);
+}
+function syncCopyCode(){
+  syncWithCode(function(code){
+    syncCopyText(code).then(function(ok){
+      if(ok) syncSetStatus("已複製進度碼。到另一部裝置貼上，再按「合併進度」。");
+      else syncSetStatus("請長按框內的進度碼並複製，再到另一部裝置貼上。");
+    });
+  });
+}
+function syncPageLink(code){
+  var base=String(location.href||"").split("#")[0];
+  var url=base+"#"+code;
+  if(url.length>32000) return "";
+  return url;
+}
+function syncCopyLink(){
+  syncWithCode(function(code){
+    var url=syncPageLink(code);
+    if(!url){ syncSetStatus("進度碼較長，連結放不下。請用「下載檔案」或「分享」。"); return; }
+    var ta=app.querySelector("#syncCode");
+    if(ta) ta.value=code;
+    var done=function(ok){
+      syncSetStatus(ok?"已複製連結。在另一部裝置打開這個連結，就會合併進度。":"請改用「複製進度碼」或「下載檔案」。");
+    };
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(url).then(function(){ done(true); }, function(){ done(false); });
+    } else done(false);
+  });
+}
+function syncShareCode(){
+  syncWithCode(function(code){
+    var ta=app.querySelector("#syncCode");
+    if(ta) ta.value=code;
+    var file=null;
+    try{ file=new File([code], "dse12-progress.txt", {type:"text/plain"}); }catch(e){}
+    var job;
+    if(file && navigator.canShare && navigator.canShare({files:[file]})){
+      job=navigator.share({files:[file], title:"十二篇筆記進度"});
+    } else if(navigator.share && code.length<60000){
+      job=navigator.share({title:"十二篇筆記進度", text:code});
+    } else {
+      syncSetStatus("這部裝置不能直接分享。請用「複製進度碼」或「下載檔案」。");
+      return;
+    }
+    job.then(function(){ syncSetStatus("已分享。在另一部裝置打開這個網頁，再按「合併進度」。"); }, function(err){
+      if(err && err.name==="AbortError") return;
+      syncSetStatus("未能分享。請改用「複製進度碼」或「下載檔案」。");
+    });
+  });
+}
+function syncDownloadCode(){
+  syncWithCode(function(code){
+    var ta=app.querySelector("#syncCode");
+    if(ta) ta.value=code;
+    try{
+      var blob=new Blob([code], {type:"text/plain;charset=utf-8"});
+      var url=URL.createObjectURL(blob);
+      var a=document.createElement("a");
+      a.href=url;
+      a.download="dse12-progress.txt";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(function(){ URL.revokeObjectURL(url); }, 2500);
+      syncSetStatus("已下載進度檔。到另一部裝置按「選擇進度檔」。");
+    }catch(e){
+      syncSetStatus("未能下載。請改用「複製進度碼」。");
+    }
+  });
+}
+function syncFinish(res){
+  if(!res || !res.ok){
+    syncSetStatus(res && res.msg ? res.msg : "未能合併。這部裝置的進度沒有改動。");
+    return;
+  }
+  home();
+  try{ window.scrollTo(0,0); }catch(e){}
+  var n=document.createElement("div");
+  n.className="reset-done";
+  n.id="syncDone";
+  n.setAttribute("role","status");
+  n.textContent=res.msg;
+  if(app.firstChild) app.insertBefore(n, app.firstChild);
+  else app.appendChild(n);
+}
+function syncMergeFromBox(){
+  var ta=app.querySelector("#syncCode");
+  syncFinish(applySyncText(ta ? ta.value : ""));
+}
+function syncPanelHtml(){
+  return '<details class="sync-box" id="syncBox">'
+    + '<summary>帶走進度（換手機或電腦）</summary>'
+    + '<p>想在另一部手機或電腦繼續，可以把這部裝置的進度帶過去。不用登入，也不用密碼。</p>'
+    + '<p>1. 按「複製進度碼」。也可以分享、複製連結或下載檔案。<br>2. 在另一部裝置打開這個網頁，貼上進度碼或選擇檔案，再按「合併進度」。</p>'
+    + '<p>兩邊都有紀錄時，會加在一起，不會用較少的紀錄蓋掉較多的。電腦版或手機版的畫面選擇，只留在這部裝置。</p>'
+    + '<p>進度碼就是你的進度，請自己保存，不要貼到公開地方，也不要發給其他同學。沒有網絡時，這部裝置仍可照常練習。「全部重設」只清這部裝置。</p>'
+    + '<div class="sync-actions">'
+    + '<button class="btn" type="button" id="syncCopy">複製進度碼</button>'
+    + '<button class="btn ghost" type="button" id="syncLink">複製連結</button>'
+    + '<button class="btn ghost" type="button" id="syncShare">分享</button>'
+    + '<button class="btn ghost" type="button" id="syncDown">下載檔案</button>'
+    + '</div>'
+    + '<textarea id="syncCode" placeholder="在這裡貼上另一部裝置的進度碼" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>'
+    + '<button class="btn block" type="button" id="syncMerge">合併進度</button>'
+    + '<button class="btn ghost block" type="button" id="syncFileBtn">選擇進度檔</button>'
+    + '<input id="syncFile" class="sync-file" type="file" accept=".txt,text/plain">'
+    + '<div class="sync-status" id="syncStatus" role="status"></div>'
+    + '</details>';
+}
+function bindSyncPanel(){
+  var copy=app.querySelector("#syncCopy");
+  var link=app.querySelector("#syncLink");
+  var share=app.querySelector("#syncShare");
+  var down=app.querySelector("#syncDown");
+  var merge=app.querySelector("#syncMerge");
+  var fileBtn=app.querySelector("#syncFileBtn");
+  var file=app.querySelector("#syncFile");
+  if(copy) copy.onclick=syncCopyCode;
+  if(link) link.onclick=syncCopyLink;
+  if(share) share.onclick=syncShareCode;
+  if(down) down.onclick=syncDownloadCode;
+  if(merge) merge.onclick=syncMergeFromBox;
+  if(fileBtn && file) fileBtn.onclick=function(){ file.click(); };
+  if(file) file.onchange=function(){
+    var f=file.files && file.files[0];
+    file.value="";
+    if(!f) return;
+    var reader=new FileReader();
+    reader.onload=function(){ syncFinish(applySyncText(String(reader.result||""))); };
+    reader.onerror=function(){ syncSetStatus("讀不到這個檔案。請改貼上進度碼。"); };
+    reader.readAsText(f);
+  };
+}
+
+var syncBootMsg="";
+(function(){
+  var raw="";
+  try{ raw=location.hash?decodeURIComponent(location.hash.slice(1)):""; }
+  catch(e){ raw=location.hash?location.hash.slice(1):""; }
+  if(raw.indexOf("DSE12.1.")<0) return;
+  try{ history.replaceState(null, "", location.pathname+location.search); }catch(e){}
+  var res=applySyncText(raw);
+  syncBootMsg=res && res.msg ? res.msg : "";
+})();
 homeBtn.onclick=home;
 home();
+if(syncBootMsg){
+  var syncNote=document.createElement("div");
+  syncNote.className = syncBootMsg.indexOf("已合併")===0 ? "reset-done" : "sync-err";
+  syncNote.id="syncBootNote";
+  syncNote.setAttribute("role","status");
+  syncNote.textContent=syncBootMsg;
+  if(app.firstChild) app.insertBefore(syncNote, app.firstChild);
+  else app.appendChild(syncNote);
+}
 </script>
 </body>
 </html>
