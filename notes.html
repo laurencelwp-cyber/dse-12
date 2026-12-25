@@ -77,7 +77,6 @@ footer{font-size:11px;color:#aab4c8;text-align:center;margin-top:16px;line-heigh
 .toggle-row input{margin-top:3px;accent-color:#6b4f2a}
 .notice{margin:8px 0 0;padding:8px 10px;background:#fff8e1;border:1px solid #e0b44c;border-radius:8px;font-size:13px;color:#6b4f2a}
 .hud{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0 4px}
-.lives{color:#c0392b;letter-spacing:2px;font-size:18px}
 .badge-row{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}
 .badge{display:inline-block;background:#fff8e1;border:1px solid #e0b44c;color:#6b4f2a;border-radius:999px;padding:4px 10px;font-size:12px}
 .chap-prog{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:6px 0 12px}
@@ -129,27 +128,15 @@ html[data-layout="mobile"] .chapters label{min-height:44px}
 .cp-actions .cp-yes{background:#b3362a;border-color:#b3362a;color:#fff}
 .cp-reset-flash{outline:2px solid #9fd0ad}
 
-/* 彩蛋 */
+/* 連續答對提示與連錯結束提示 */
 .egg-toast{position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:60;max-width:min(92vw,520px);background:#fff8e1;color:#5a3f12;border:2px solid #e0b44c;border-radius:14px;padding:12px 16px;box-shadow:0 10px 30px rgba(0,0,0,.35);text-align:center;animation:eggIn .25s ease-out}
-.egg-toast .egg-k{font-size:12px;font-weight:700;color:#9a6b12;margin-bottom:4px}
 .egg-toast .egg-line{font-size:17px;font-weight:700;line-height:1.5}
 .egg-toast .egg-src{font-size:13px;margin-top:4px;color:#6b4f2a}
 @keyframes eggIn{from{opacity:0;transform:translate(-50%,-10px)}to{opacity:1;transform:translate(-50%,0)}}
 .egg-mask{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:70;display:flex;align-items:center;justify-content:center;padding:16px}
 .egg-card{background:#fdfbf5;color:#1c2433;border:2px solid #e0b44c;border-radius:18px;padding:20px 18px;max-width:420px;width:100%;text-align:center;box-shadow:0 14px 40px rgba(0,0,0,.4)}
-.egg-card .egg-k{font-size:13px;font-weight:700;color:#9a6b12;margin-bottom:8px}
 .egg-card .egg-line{font-size:19px;font-weight:700;line-height:1.6}
-.egg-card .egg-src{font-size:14px;margin-top:8px;color:#6b4f2a;line-height:1.5}
 .egg-card .btn{margin-top:14px}
-header h1{cursor:pointer;-webkit-user-select:none;user-select:none}
-.cp-name{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
-.egg-note{margin:10px 0 0;padding:10px 12px;border-radius:12px;background:#fff8e1;border:1px dashed #c9a227;color:#5a3f12;font-size:14px;line-height:1.55;text-align:center}
-.egg-note b{color:#9a6b12}
-.egg-light{margin-top:8px;padding:8px 10px;border-radius:10px;background:#eef6ff;border:1px solid #b9d3f0;color:#24466e;font-size:13px;line-height:1.5}
-.pill.egg-pill{background:#fff3c4;color:#7a5410;border:1px solid #e0b44c}
-.badge.egg-badge{background:#f3e8ff;border-color:#b794e0;color:#5b2d91}
-.egg-hidden-box{margin:10px 0;padding:12px;border:1px dashed #b794e0;border-radius:12px;background:#faf6ff}
-.egg-hidden-box .btn{background:#7b4fc0;color:#fff}
 
 /* 帶走進度 */
 .sync-box{margin-top:12px;padding:12px;background:#f4f7ff;border:1px solid #c9d4ee;border-radius:12px}
@@ -189,7 +176,8 @@ const MODE_META = {
 };
 const ROUND_CHOICES = [5,10,12,20,"all"];
 const KEY = "dse12_notes_game_v3";
-const LIVES_DEFAULT = 3;
+const LIVES_DEFAULT = 3; // 舊進度仍可能帶 livesMax，載入時保留，遊戲不再使用
+const WRONG_STREAK_END = 3;
 const HISTORY_MAX = 12;
 const app = document.getElementById("app");
 const homeBtn = document.getElementById("homeBtn");
@@ -780,9 +768,8 @@ function home(){
   })();
   var html = '<div class="card">';
   html += '<div class="pill">十六篇</div><div class="pill">所選範圍 '+total+' 題</div>';
-  html += '<div class="pill">生命 '+state.livesMax+'</div>';
   if(dayStreak) html += '<div class="pill">連練 '+dayStreak+' 日</div>';
-  html += '<p class="meta">勾選篇章後選題型。答錯扣生命；每輪有一次提示。答錯入錯題本，答對一次先移出，連續答對兩次才算掌握。</p>';
+  html += '<p class="meta">勾選篇章後選題型。同一輪連續答錯三題就結束該輪；每輪有一次提示。答錯入錯題本，答對一次先移出，連續答對兩次才算掌握。</p>';
 
   // badges
   var bl=badgeList();
@@ -858,7 +845,7 @@ function home(){
   html += '<button class="btn ghost" type="button" id="viewHist">成績紀錄</button>';
   html += '</div>';
   html += syncPanelHtml();
-  html += '<div class="reset-box" id="resetBox"><button class="btn block reset-btn" type="button" id="resetAllBtn">全部重設</button><div class="meta reset-note">清除成績紀錄、錯題本、星標、已做紀錄、徽章、每日挑戰紀錄、版面選擇及彩蛋紀錄（隱藏徽章、隱藏題解鎖、今日四式標記等），題目不受影響。</div></div>';
+  html += '<div class="reset-box" id="resetBox"><button class="btn block reset-btn" type="button" id="resetAllBtn">全部重設</button><div class="meta reset-note">清除成績紀錄、錯題本、星標、已做紀錄、徽章、每日挑戰紀錄及版面選擇，題目不受影響。</div></div>';
   html += '<div class="layout-home"><b>畫面版面</b><span class="layout-switch" role="group" aria-label="選擇版面"><button type="button" data-lay="desktop">電腦版</button><button type="button" data-lay="mobile">手機版</button></span></div>';
   html += '</div>';
   app.innerHTML = html;
@@ -900,7 +887,6 @@ function home(){
   var rb=app.querySelector("#resetAllBtn"); if(rb) rb.onclick=showResetConfirm;
   bindPassageReset();
   bindSyncPanel();
-  eggDecorateHome();
   var dailyRadios=app.querySelectorAll("#dailyOpts input");
   for(var dr=0;dr<dailyRadios.length;dr++){(function(inp){ inp.onchange=function(){ state.dailySize=parseInt(inp.value,10); save(); }; })(dailyRadios[dr])}
 }
@@ -1048,10 +1034,10 @@ function startDaily(){
 
 function beginPlay(mode, items, notice, isDaily){
   playCtx={
-    mode:mode, lives:state.livesMax||LIVES_DEFAULT, hintLeft:1,
-    streak:0, bestStreak:0, bonusScore:0, isDaily:!!isDaily, endedByLives:false
+    mode:mode, hintLeft:1,
+    streak:0, bestStreak:0, bonusScore:0, isDaily:!!isDaily,
+    wrongStreak:0, endedByWrongStreak:false
   };
-  if(mode==="錯題練習"){ playCtx.wrongStart={}; Object.keys(state.wrong).forEach(function(k){ playCtx.wrongStart[k]=1; }); }
   play(mode, items, 0, [], notice||"");
 }
 
@@ -1165,14 +1151,10 @@ function renderOptionExplains(item, opts, bmode){
   });
   return html+"</div>";
 }
-function hearts(n,max){
-  var s=""; for(var i=0;i<max;i++) s += (i<n ? "♥" : "♡"); return s;
-}
-
 function play(mode, items, idx, log, notice){
   eggClearToast();
   if(!playCtx) beginPlay(mode, items, notice, false);
-  if(playCtx.lives<=0){ playCtx.endedByLives=true; return result(mode, items, log); }
+  if(playCtx.endedByWrongStreak || (playCtx.wrongStreak||0)>=WRONG_STREAK_END){ playCtx.endedByWrongStreak=true; return result(mode, items, log); }
   if(idx>=items.length){ return result(mode, items, log); }
   var it=items[idx];
   var bmode=bankOf(it, mode);
@@ -1181,7 +1163,7 @@ function play(mode, items, idx, log, notice){
   var starred=isStarred(bmode, it);
   var title=MODE_META[mode]?MODE_META[mode].name:mode;
   var html='<div class="card"><div class="topbar"><span>'+escapeHtml(title)+'</span><span style="display:flex;align-items:center;gap:8px">'+(idx+1)+" / "+items.length+' <button type="button" class="star-btn'+(starred?" on":"")+'" id="starBtn">'+(starred?"★":"☆")+"</button></span></div>";
-  html += '<div class="hud"><span class="lives">'+hearts(playCtx.lives, state.livesMax)+'</span>';
+  html += '<div class="hud">';
   html += '<span class="pill">連對 '+playCtx.streak+'</span>';
   if(it._bonus) html += '<span class="pill bonus">加分題</span>';
   html += '</div>';
@@ -1200,7 +1182,6 @@ function play(mode, items, idx, log, notice){
   html += '</div>';
   html += '<button class="btn block" id="next" style="display:none;margin-top:12px">下一題</button></div>';
   app.innerHTML=html;
-  if(it._eggHidden){ app.querySelector("#starBtn").style.display="none"; }
   app.querySelector("#starBtn").onclick=function(){
     var on=toggleStar(bmode,it); var btn=app.querySelector("#starBtn");
     btn.textContent=on?"★":"☆"; btn.className="star-btn"+(on?" on":"");
@@ -1224,9 +1205,6 @@ function play(mode, items, idx, log, notice){
       if(btnEl && el===btnEl && !ok) el.classList.add("bad");
       el.disabled=true;
     }
-    var eggHidden=!!it._eggHidden;
-    // answered tracking
-    if(!eggHidden){
     var ansMode = (mode==="mix") ? "mix" : (MODE_META[mode] ? bmode : bmode);
     if(mode==="mix") markAnswered("mix", it);
     else if(MODE_META[mode] || (mode==="每日挑戰" || mode==="每日一小輪")) markAnswered(bmode, it);
@@ -1234,32 +1212,31 @@ function play(mode, items, idx, log, notice){
     markChapAnswered(it.t, qKey(bmode,it));
     updateChapProg(it.t, ok);
     recordPracticeDay();
-    }
 
     if(ok){
       playCtx.streak++; if(playCtx.streak>playCtx.bestStreak) playCtx.bestStreak=playCtx.streak;
+      playCtx.wrongStreak=0;
       if(it._bonus) playCtx.bonusScore++;
-      if(!eggHidden) onCorrectMastery(bmode, it);
+      onCorrectMastery(bmode, it);
     } else {
       playCtx.streak=0;
-      if(!eggHidden){ playCtx.lives--; onWrongMastery(bmode, it, o); }
+      playCtx.wrongStreak=(playCtx.wrongStreak||0)+1;
+      onWrongMastery(bmode, it, o);
     }
-    var eggFx = eggHidden ? null : eggAfterAnswer(ok, it);
+    var eggFx = eggAfterAnswer(ok, it);
     var fb=app.querySelector("#fb");
     var head='<div class="fb"><div class="tag">'+(ok?"答對了":"答錯了")+(it._bonus?(ok?"・加分題＋1":"・加分題"):"")+'</div>';
     head += '<div><b>正確答案：</b>'+fmtMarks(it.a, it)+"</div>";
     head += renderOptionExplains(it, list, bmode);
-    if(!ok) head += '<div class="meta" style="margin-top:6px">剩餘生命：'+hearts(playCtx.lives,state.livesMax)+"</div>";
-    if(eggFx && eggFx.light) head += '<div class="egg-light" id="eggLight">'+escapeHtml(eggFx.light)+'</div>';
     head += "</div>";
     fb.innerHTML=head;
     if(eggFx && eggFx.toast) eggShowToast(eggFx.toast.kind, eggFx.toast.line, eggFx.toast.src);
     log.push({ok:ok,q:it.q,a:it.a,pick:o,t:it.t,mode:bmode,bonus:!!it._bonus});
     var n=app.querySelector("#next"); n.style.display="block";
     var hint=app.querySelector("#hintBtn"); if(hint) hint.disabled=true;
-    if(playCtx.lives<=0){
+    if((playCtx.wrongStreak||0)>=WRONG_STREAK_END){
       n.textContent="查看結果";
-      n.onclick=function(){ playCtx.endedByLives=true; result(mode, items, log); };
+      n.onclick=function(){ playCtx.endedByWrongStreak=true; result(mode, items, log); };
     } else {
       n.onclick=function(){ play(mode, items, idx+1, log, notice); };
     }
@@ -1280,7 +1257,7 @@ function play(mode, items, idx, log, notice){
 }
 
 function pushHistory(mode, correct, total){
-  state.history.push({at:Date.now(), mode:mode, correct:correct, total:total, streak:playCtx?playCtx.bestStreak:0, bonus:playCtx?playCtx.bonusScore:0, livesLeft:playCtx?playCtx.lives:0});
+  state.history.push({at:Date.now(), mode:mode, correct:correct, total:total, streak:playCtx?playCtx.bestStreak:0, bonus:playCtx?playCtx.bonusScore:0, livesLeft:0});
   if(state.history.length>HISTORY_MAX) state.history=state.history.slice(-HISTORY_MAX);
   save();
 }
@@ -1290,9 +1267,7 @@ function result(mode, items, log){
   var correct=log.filter(function(x){return x.ok}).length;
   var answered=log.length;
   var stars = correct>=Math.max(1,answered-1)?"★★★":correct>=answered*0.7?"★★☆":correct>=answered*0.5?"★☆☆":"☆☆☆";
-  var eggHiddenRound = !!(playCtx && playCtx.eggHidden);
   var scoreKey=mode;
-  if(!eggHiddenRound){
   state.scores[scoreKey]=state.scores[scoreKey]||{plays:0,best:0};
   state.scores[scoreKey].plays++;
   state.scores[scoreKey].best=Math.max(state.scores[scoreKey].best||0, correct);
@@ -1303,16 +1278,12 @@ function result(mode, items, log){
     state.daily.rounds=(state.daily.rounds||0)+1;
   }
   pushHistory(mode, correct, answered);
-  }
-  if(!eggHiddenRound) eggRecordMode(mode);
   save();
-  var eggDailyJustUnlocked = (!eggHiddenRound && playCtx && playCtx.isDaily) ? eggCheckDailyUnlock() : false;
   var wrong=log.filter(function(x){return !x.ok}).slice(0,6);
   var title=MODE_META[mode]?MODE_META[mode].name:mode;
   var html='<div class="card"><div class="small">'+escapeHtml(title)+" · 本輪結果</div>";
-  if(playCtx && playCtx.endedByLives) html+='<div class="notice">生命值已用完，本輪結束。</div>';
   html+='<div class="score">'+correct+"/"+answered+'</div><div class="stars">'+stars+"</div>";
-  html+='<p class="meta">最高連對 '+(playCtx?playCtx.bestStreak:0)+' · 加分題 '+(playCtx?playCtx.bonusScore:0)+' · 剩餘生命 '+(playCtx?playCtx.lives:0)+"</p>";
+  html+='<p class="meta">最高連對 '+(playCtx?playCtx.bestStreak:0)+' · 加分題 '+(playCtx?playCtx.bonusScore:0)+"</p>";
   html+='<div class="grid12">';
   TEXTS.forEach(function(pair){
     var id=pair[0], name=pair[1];
@@ -1349,18 +1320,7 @@ function result(mode, items, log){
     start(mode);
   };
   app.querySelector("#toHome").onclick=home;
-  if(eggHiddenRound){
-    var ag=app.querySelector("#again"); if(ag) ag.style.display="none";
-    var rd=app.querySelector("#redo"); if(rd) rd.onclick=eggStartHidden;
-  } else {
-    eggDecorateResult(mode, items, log);
-  }
-  if(eggDailyJustUnlocked){
-    var c=app.querySelector(".card");
-    var d=document.createElement("div"); d.className="egg-note"; d.id="eggDailyUnlock";
-    d.innerHTML="<b>✦ 隱藏題已解鎖</b><br>今日每日挑戰已完成 "+EGG_DAILY_UNLOCK+" 次，回首頁可挑戰一題平常不會抽到的隱藏題。";
-    var st=c.querySelector(".stars"); st.parentNode.insertBefore(d, st.nextSibling);
-  }
+  if(playCtx && playCtx.endedByWrongStreak) showHurryPopup();
 }
 
 function showHistory(){
@@ -1467,7 +1427,6 @@ function resetPassageProgress(t){
   if(state.chapProg) delete state.chapProg[t];
   if(state.weak && state.weak.text) delete state.weak.text[t];
   if(state.badges) delete state.badges["chap_"+t];
-  if(state.egg && state.egg.streak12Texts) delete state.egg.streak12Texts[t];
   save();
 }
 function bindPassageReset(){
@@ -1481,7 +1440,7 @@ function bindPassageReset(){
       for(var k2=0;k2<ob.length;k2++) ob[k2].style.display="";
       var slot=b.closest(".cp-item").querySelector(".cp-confirm-slot");
       b.style.display="none";
-      slot.innerHTML='<div class="cp-confirm" role="alertdialog"><p><b>確定要重設「'+escapeHtml(textName(t))+'」的進度？</b><br>只清除這一篇的已做、錯題、星標及篇章進度，其他篇章不受影響。若因此不再是十六篇都練過，「十二篇皆練」隱藏徽章也會暫時收起。</p><div class="cp-actions"><button type="button" class="cp-yes">確定</button><button type="button" class="cp-no">取消</button></div></div>';
+      slot.innerHTML='<div class="cp-confirm" role="alertdialog"><p><b>確定要重設「'+escapeHtml(textName(t))+'」的進度？</b><br>只清除這一篇的已做、錯題、星標及篇章進度，其他篇章不受影響。</p><div class="cp-actions"><button type="button" class="cp-yes">確定</button><button type="button" class="cp-no">取消</button></div></div>';
       slot.querySelector(".cp-yes").onclick=function(){
         resetPassageProgress(t);
         home();
@@ -1551,253 +1510,33 @@ window.addEventListener("resize", applyLayout);
 bindLayoutButtons();
 
 
-// ===== 彩蛋 =====
+// ===== 連續答對提示 =====
 var EGG_STREAK_TEN = 10;       // 連續答對 10 題：點解你咁叻
-var EGG_STREAK_TWELVE = 12;    // 連續答對 12 題：該篇原文＋篇名
-var EGG_DAILY_UNLOCK = 3;      // 同一天完成每日挑戰 3 次：解鎖隱藏題
-var EGG_TITLE_TAPS = 5;        // 點首頁標題 5 下
-var EGG_QUOTES = {
-  "01":{line:"君子求諸己，小人求諸人。", src:"《論仁、論孝、論君子》　《論語・衞靈公》"},
-  "02":{line:"生亦我所欲也，義亦我所欲也；二者不可得兼，舍生而取義者也。", src:"《魚我所欲也》　孟子"},
-  "03":{line:"彷徨乎無為其側，逍遙乎寢臥其下。", src:"《逍遙遊》（節錄）　莊子"},
-  "04":{line:"鍥而不舍，金石可鏤。", src:"《勸學》（節錄）　荀子"},
-  "05":{line:"吾所以為此者，以先國家之急而後私讎也。", src:"《廉頗藺相如列傳》（節錄）　司馬遷"},
-  "06":{line:"親賢臣，遠小人，此先漢所以興隆也。", src:"《出師表》　諸葛亮"},
-  "07":{line:"是故無貴無賤，無長無少，道之所存，師之所存也。", src:"《師說》　韓愈"},
-  "08":{line:"心凝形釋，與萬化冥合。", src:"《始得西山宴遊記》　柳宗元"},
-  "09":{line:"先天下之憂而憂，後天下之樂而樂。", src:"《岳陽樓記》　范仲淹"},
-  "10":{line:"六國破滅，非兵不利，戰不善，弊在賂秦。", src:"《六國論》　蘇洵"},
-  "11":{line:"明月松間照，清泉石上流。", src:"王維〈山居秋暝〉"},
-  "12":{line:"舉杯邀明月，對影成三人。", src:"李白〈月下獨酌〉（其一）"},
-  "13":{line:"錦江春色來天地，玉壘浮雲變古今。", src:"杜甫〈登樓〉"},
-  "14":{line:"大江東去，浪淘盡，千古風流人物。", src:"蘇軾〈念奴嬌・赤壁懷古〉"},
-  "15":{line:"尋尋覓覓，冷冷清清，悽悽慘慘戚戚。", src:"李清照〈聲聲慢〉"},
-  "16":{line:"眾裏尋他千百度；驀然迴首，那人卻在、燈火闌珊處。", src:"辛棄疾〈青玉案・元夕〉"}
-};
-var EGG_FACTS = {
-  "01":"這一篇選自《論語》，分為【論仁】、【論孝】、【論君子】三部分，合共十六則。",
-  "02":"這一篇選自《孟子》。文中以「魚」和「熊掌」作比，說明「舍生而取義」。",
-  "03":"這一篇是《逍遙遊》的節錄，寫惠子和莊子的兩段對話：一段談大瓠，一段談大樹。",
-  "04":"這一篇選自《荀子》，開首就說「君子曰：學不可以已。」",
-  "05":"這一篇選自《史記》。廉頗最後「肉袒負荊」，到藺相如門前謝罪，兩人「卒相與驩，為刎頸之交」。",
-  "06":"《出師表》結尾寫「今當遠離，臨表涕零，不知所言！」",
-  "07":"韓愈在文末交代寫作緣由：「李氏子蟠，年十七，好古文……學於余。余嘉其能行古道，作《師說》以貽之。」",
-  "08":"柳宗元在文末寫明日子：「今年九月二十八日，因坐法華西亭，望西山，始指異之。」又記「是歲元和四年也」。",
-  "09":"范仲淹在文首交代寫作緣由：「滕子京謫守巴陵郡。越明年……乃重修岳陽樓……屬予作文以記之。」",
-  "10":"《六國論》開宗明義：「六國破滅，非兵不利，戰不善，弊在賂秦。」",
-  "11":"王維〈山居秋暝〉是「詩三首」之一，寫秋天傍晚雨後的山中景色，有「明月松間照，清泉石上流」。",
-  "12":"李白〈月下獨酌〉（其一）是「詩三首」之一，寫詩人在花間獨酌，邀明月和影子作伴。",
-  "13":"杜甫〈登樓〉是「詩三首」之一，寫詩人登樓遠望，感懷時局，有「錦江春色來天地，玉壘浮雲變古今」。",
-  "14":"蘇軾〈念奴嬌・赤壁懷古〉是「詞三首」之一，由赤壁懷想周瑜，慨嘆「人生如夢」。",
-  "15":"李清照〈聲聲慢〉是「詞三首」之一，開首連用十四個疊字：「尋尋覓覓，冷冷清清，悽悽慘慘戚戚。」",
-  "16":"辛棄疾〈青玉案・元夕〉是「詞三首」之一，寫元宵燈火中尋人，結句是「那人卻在，燈火闌珊處」。"
-};
-var EGG_LIGHT = [
-  "不要緊，錯一題只是多一個溫習的機會。看看下面的解釋，下一題再來！",
-  "失手一次而已，深呼吸，下一題繼續。",
-  "這題已經收進錯題本，之後重做時再把它拿下。",
-  "慢慢來，看清楚解釋，下一題穩穩拿分。"
-];
-var EGG_FOUR = ["yuyi","ci","nei","shou"];
-function eggState(){
-  if(!state.egg || typeof state.egg!=="object") state.egg={};
-  var e=state.egg;
-  if(!e.modesByDay || typeof e.modesByDay!=="object") e.modesByDay={};
-  if(typeof e.titleFound!=="boolean") e.titleFound=false;
-  if(!e.hidden || typeof e.hidden!=="object") e.hidden={date:"", unlocked:false};
-  if(!e.streak12Texts || typeof e.streak12Texts!=="object") e.streak12Texts={};
-  return e;
-}
-function eggPractised(t){
-  var cp=state.chapProg && state.chapProg[t];
-  if(!cp) return false;
-  return (cp.done||0)>0 || !!(cp.seen && Object.keys(cp.seen).length);
-}
-function eggAllTwelve(){ return TEXTS.every(function(p){ return eggPractised(p[0]); }); }
-function eggFourToday(){
-  var e=eggState(); var d=e.modesByDay[todayStr()]||{};
-  return EGG_FOUR.every(function(m){ return !!d[m]; });
-}
 function eggClearToast(){ var old=document.getElementById("eggToast"); if(old) old.remove(); clearTimeout(eggShowToast.timer); }
 function eggShowToast(kind, line, src){
   eggClearToast();
   var d=document.createElement("div");
   d.className="egg-toast"; d.id="eggToast"; d.setAttribute("role","status"); d.setAttribute("data-egg", kind);
-  d.innerHTML='<div class="egg-k">✦ 彩蛋</div><div class="egg-line">'+escapeHtml(line)+'</div>'+(src?'<div class="egg-src">'+escapeHtml(src)+'</div>':'');
+  d.innerHTML='<div class="egg-line">'+escapeHtml(line)+'</div>'+(src?'<div class="egg-src">'+escapeHtml(src)+'</div>':'');
   d.onclick=function(){ d.remove(); };
   document.body.appendChild(d);
   clearTimeout(eggShowToast.timer);
   eggShowToast.timer=setTimeout(function(){ if(d.parentNode) d.remove(); }, 5000);
 }
-function eggShowCard(kind, kicker, line, src){
-  var old=document.getElementById("eggMask"); if(old) old.remove();
-  var m=document.createElement("div");
-  m.className="egg-mask"; m.id="eggMask"; m.setAttribute("data-egg", kind);
-  m.innerHTML='<div class="egg-card" role="dialog" aria-modal="true"><div class="egg-k">'+escapeHtml(kicker)+'</div><div class="egg-line">'+escapeHtml(line)+'</div>'+(src?'<div class="egg-src">'+escapeHtml(src)+'</div>':'')+'<button type="button" class="btn" id="eggClose">知道了</button></div>';
-  document.body.appendChild(m);
-  m.querySelector("#eggClose").onclick=function(){ m.remove(); };
-  m.onclick=function(ev){ if(ev.target===m) m.remove(); };
-}
-var eggTitleTaps=0, eggTitleTimer=null;
-function eggBindTitle(){
-  var h=document.querySelector("header h1"); if(!h || h.getAttribute("data-egg-bound")) return;
-  h.setAttribute("data-egg-bound","1");
-  h.addEventListener("click", function(){
-    eggTitleTaps++;
-    clearTimeout(eggTitleTimer);
-    eggTitleTimer=setTimeout(function(){ eggTitleTaps=0; }, 2500);
-    if(eggTitleTaps>=EGG_TITLE_TAPS){
-      eggTitleTaps=0;
-      var ids=TEXTS.map(function(p){return p[0]});
-      var id=ids[Math.floor(Math.random()*ids.length)];
-      var q=EGG_QUOTES[id];
-      var e=eggState(); e.titleFound=true; save();
-      eggShowCard("title", "✦ 隱藏小卡", "「"+q.line+"」", q.src);
-    }
-  });
-}
-function eggBindLongPress(){
-  var names=app.querySelectorAll(".cp-name");
-  for(var i=0;i<names.length;i++){(function(el){
-    var timer=null, fired=false, sx=0, sy=0;
-    function cancel(){ clearTimeout(timer); timer=null; }
-    el.addEventListener("pointerdown", function(ev){
-      fired=false; sx=ev.clientX; sy=ev.clientY; cancel();
-      timer=setTimeout(function(){
-        fired=true;
-        var t=el.getAttribute("data-cp-name");
-        eggShowCard("fact", "✦ 「"+textName(t)+"」小知識", EGG_FACTS[t]||"", "");
-      }, 650);
-    });
-    el.addEventListener("pointermove", function(ev){ if(timer && (Math.abs(ev.clientX-sx)>10 || Math.abs(ev.clientY-sy)>10)) cancel(); });
-    ["pointerup","pointerleave","pointercancel"].forEach(function(n){ el.addEventListener(n, cancel); });
-    el.addEventListener("contextmenu", function(ev){ if(fired || timer) ev.preventDefault(); });
-  })(names[i]);}
-}
 function eggAfterAnswer(ok, it){
   if(!playCtx) return null;
   var out={toast:null, light:""};
-  if(ok){
-    if(playCtx.streak===EGG_STREAK_TEN) out.toast={kind:"streak10", line:"點解你咁叻", src:"連續答對 "+EGG_STREAK_TEN+" 題！"};
-    if(playCtx.streak===EGG_STREAK_TWELVE){
-      var q=EGG_QUOTES[it.t] || EGG_QUOTES["09"];
-      out.toast={kind:"streak12", line:"「"+q.line+"」", src:"連續答對 12 題！"+q.src};
-      var e=eggState(); e.streak12Texts[it.t]=1; save();
-    }
-  } else if(Math.random()<0.35){
-    out.light=EGG_LIGHT[Math.floor(Math.random()*EGG_LIGHT.length)];
-  }
+  if(ok && playCtx.streak===EGG_STREAK_TEN) out.toast={kind:"streak10", line:"點解你咁叻", src:"連續答對 "+EGG_STREAK_TEN+" 題！"};
   return out;
 }
-function eggRecordMode(mode){
-  if(EGG_FOUR.indexOf(mode)<0) return;
-  var e=eggState(); var t=todayStr();
-  Object.keys(e.modesByDay).forEach(function(d){ if(d!==t) delete e.modesByDay[d]; });
-  e.modesByDay[t]=e.modesByDay[t]||{};
-  e.modesByDay[t][mode]=1;
-  save();
-}
-function eggHiddenUnlockedToday(){
-  var e=eggState();
-  return !!(e.hidden.unlocked && e.hidden.date===todayStr());
-}
-function eggCheckDailyUnlock(){
-  var e=eggState(); var t=todayStr();
-  if(state.daily && state.daily.date===t && (state.daily.rounds||0)>=EGG_DAILY_UNLOCK){
-    if(!(e.hidden.unlocked && e.hidden.date===t)){ e.hidden={date:t, unlocked:true}; save(); return true; }
-  }
-  return false;
-}
-var EGG_HIDDEN_Q = {
-  t:"09", _bank:"nei", _eggHidden:1,
-  q:"隱藏題：《岳陽樓記》中，「先天下之憂而憂，後天下之樂而樂」一句，寫的是作者心中哪一種人？",
-  a:"古仁人",
-  o:["遷客騷人","漁人","商旅"],
-  e:"文章說：「予嘗求古仁人之心，或異二者之為。何哉？不以物喜，不以己悲。……其必曰：『先天下之憂而憂，後天下之樂而樂』歟！」可見這是古仁人的胸襟。"
-};
-function eggStartHidden(){
-  if(!eggHiddenUnlockedToday()){ home(); return; }
-  var items=[Object.assign({}, EGG_HIDDEN_Q, {o:EGG_HIDDEN_Q.o.slice()})];
-  lastRound={mode:"隱藏題", items:[], source:"egg", notice:""};
-  homeBtn.style.display="";
-  beginPlay("隱藏題", items, "隱藏題不計入已做紀錄、錯題本和成績紀錄，答錯也不扣生命。", false);
-  if(playCtx) playCtx.eggHidden=true;
-}
-function eggDecorateHome(){
-  var e=eggState();
-  var card=app.querySelector(".card"); if(!card) return;
-  // 一天內玩過四種模式：首頁小標記，第二天消失
-  if(eggFourToday()){
-    var anchor=card.querySelector(".pill");
-    var sp=document.createElement("span");
-    sp.className="pill egg-pill"; sp.id="eggFourPill";
-    sp.textContent="✦ 今日四式全玩";
-    sp.title="今天已玩過語譯、字詞、內容理解和手法辨識";
-    if(anchor && anchor.parentNode) anchor.parentNode.insertBefore(sp, anchor.nextSibling);
-  }
-  // 隱藏徽章：十六篇都練過
-  if(eggAllTwelve()){
-    var row=card.querySelector(".badge-row");
-    if(!row){
-      var title=document.createElement("div"); title.className="sec-title"; title.textContent="徽章";
-      row=document.createElement("div"); row.className="badge-row";
-      var prog=card.querySelector(".sec-title");
-      // 放在「篇章進度」之前
-      var titles=card.querySelectorAll(".sec-title");
-      var chap=null; for(var i=0;i<titles.length;i++){ if(titles[i].textContent==="篇章進度"){ chap=titles[i]; break; } }
-      if(chap){ card.insertBefore(title, chap); card.insertBefore(row, chap); }
-    }
-    if(row && !row.querySelector(".egg-badge")){
-      var b=document.createElement("span"); b.className="badge egg-badge"; b.id="eggAllBadge"; b.textContent="✦ 隱藏徽章：十二篇皆練";
-      row.appendChild(b);
-    }
-  }
-  // 隱藏題入口
-  if(eggHiddenUnlockedToday()){
-    var db=card.querySelector(".daily-box");
-    if(db){
-      var box=document.createElement("div");
-      box.className="egg-hidden-box"; box.id="eggHiddenBox";
-      box.innerHTML='<b>✦ 隱藏題已解鎖</b><div class="meta">今日每日挑戰已完成 '+EGG_DAILY_UNLOCK+' 次，解鎖了一題平常不會抽到的隱藏題。</div><button class="btn block" type="button" id="eggHiddenBtn" style="margin-top:8px">挑戰隱藏題</button>';
-      db.parentNode.insertBefore(box, db.nextSibling);
-      box.querySelector("#eggHiddenBtn").onclick=eggStartHidden;
-    }
-  }
-  // 篇章名稱可長按
-  var heads=app.querySelectorAll(".cp-item .cp-head b");
-  for(var j=0;j<heads.length;j++){
-    var item=heads[j].closest(".cp-item");
-    heads[j].classList.add("cp-name");
-    heads[j].setAttribute("data-cp-name", item.getAttribute("data-cp"));
-  }
-  eggBindLongPress();
-  eggBindTitle();
-}
-function eggDecorateResult(mode, items, log){
-  var card=app.querySelector(".card"); if(!card) return;
-  var answered=log.length;
-  var correct=log.filter(function(x){return x.ok}).length;
-  var notes=[];
-  var full = answered>0 && answered===items.length && correct===answered;
-  var ended = !!(playCtx && playCtx.endedByLives);
-  if(full && !ended && mode!=="隱藏題"){
-    notes.push({id:"eggPerfect", html:"<b>✦ 全對！</b>「君子求諸己，小人求諸人。」　——《論仁、論孝、論君子》"});
-  }
-  if(mode==="錯題練習" && full && !ended && playCtx && playCtx.wrongStart){
-    var stillOld=Object.keys(playCtx.wrongStart).some(function(k){ return !!state.wrong[k]; });
-    if(!stillOld) notes.push({id:"eggReview", html:"<b>✦ 「溫故而知新」</b>　舊錯題全部答對了！"});
-  }
-  if(eggAllTwelve() && mode!=="隱藏題"){
-    notes.push({id:"eggAllTwelve", html:"<b>✦ 隱藏徽章：十二篇皆練</b><br>十六篇都練過了，恭喜你！"});
-  }
-  if(!notes.length) return;
-  var anchor=card.querySelector(".stars") || card.querySelector(".score");
-  notes.forEach(function(n){
-    var d=document.createElement("div"); d.className="egg-note"; d.id=n.id; d.innerHTML=n.html;
-    if(anchor && anchor.nextSibling) anchor.parentNode.insertBefore(d, anchor.nextSibling);
-    else card.appendChild(d);
-    anchor=d;
-  });
+function showHurryPopup(){
+  var old=document.getElementById("hurryMask"); if(old) old.remove();
+  var m=document.createElement("div");
+  m.className="egg-mask"; m.id="hurryMask"; m.setAttribute("data-hurry","1");
+  m.innerHTML='<div class="egg-card" role="dialog" aria-modal="true"><div class="egg-line">我知你好急但先唔好急</div><button type="button" class="btn" id="hurryClose">知道了</button></div>';
+  document.body.appendChild(m);
+  m.querySelector("#hurryClose").onclick=function(){ m.remove(); };
+  m.onclick=function(ev){ if(ev.target===m) m.remove(); };
 }
 
 // 帶走進度：進度碼由學生自己保存，可在另一部裝置合併。不經登入，也不把進度寫進這個網站。
