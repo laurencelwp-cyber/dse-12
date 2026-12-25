@@ -145,8 +145,12 @@ html[data-layout="mobile"] .chapters label{min-height:44px}
 @keyframes eggIn{from{opacity:0;transform:translate(-50%,-10px)}to{opacity:1;transform:translate(-50%,0)}}
 .egg-mask{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:70;display:flex;align-items:center;justify-content:center;padding:max(16px,env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) max(16px,env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));overflow:auto;-webkit-overflow-scrolling:touch}
 .egg-card{background:#fdfbf5;color:#1c2433;border:2px solid #e0b44c;border-radius:18px;padding:20px 18px;max-width:420px;width:100%;max-height:min(86vh,520px);overflow:auto;text-align:center;box-shadow:0 14px 40px rgba(0,0,0,.4)}
-.egg-card .egg-line{font-size:19px;font-weight:700;line-height:1.6}
-.egg-card .btn{margin-top:14px}
+.egg-card .egg-line{font-size:19px;font-weight:700;line-height:1.6;word-break:break-word}
+.egg-card .btn{margin-top:14px;min-height:46px;min-width:96px}
+@media (max-height:560px){
+  #next.next-ready{position:fixed;left:12px;right:12px;bottom:calc(58px + env(safe-area-inset-bottom,0px));z-index:35;width:auto;margin:0;box-shadow:0 8px 20px rgba(0,0,0,.25)}
+  html[data-layout="desktop"] #next.next-ready{left:max(18px,calc((100vw - 1080px)/2 + 36px));right:max(18px,calc((100vw - 1080px)/2 + 36px))}
+}
 
 /* 帶走進度 */
 .sync-box{margin-top:12px;padding:12px;background:#f4f7ff;border:1px solid #c9d4ee;border-radius:12px}
@@ -1242,7 +1246,7 @@ function play(mode, items, idx, log, notice){
     fb.innerHTML=head;
     if(eggFx && eggFx.toast) eggShowToast(eggFx.toast.kind, eggFx.toast.line, eggFx.toast.src);
     log.push({ok:ok,q:it.q,a:it.a,pick:o,t:it.t,mode:bmode,bonus:!!it._bonus});
-    var n=app.querySelector("#next"); n.style.display="block";
+    var n=app.querySelector("#next"); n.style.display="block"; n.className="btn block next-ready";
     try{ n.scrollIntoView({block:"nearest", inline:"nearest"}); }catch(e){ try{ n.scrollIntoView(false); }catch(e2){} }
     var hint=app.querySelector("#hintBtn"); if(hint) hint.disabled=true;
     if((playCtx.wrongStreak||0)>=WRONG_STREAK_END){
@@ -1539,11 +1543,22 @@ function eggAfterAnswer(ok, it){
   if(ok && playCtx.streak===EGG_STREAK_TEN) out.toast={kind:"streak10", line:"點解你咁叻", src:"連續答對 "+EGG_STREAK_TEN+" 題！"};
   return out;
 }
+var HURRY_LINES = ["我知你好急但先唔好急","休息為了走更長的路","冷靜-_-","慢才是快"];
+var HURRY_INDEX_KEY = "dse12_notes_hurry_i";
+function nextHurryLine(){
+  var i=0;
+  try{ i=parseInt(localStorage.getItem(HURRY_INDEX_KEY)||"0",10)||0; }catch(e){ i=0; }
+  if(i<0) i=0;
+  var line=HURRY_LINES[i % HURRY_LINES.length];
+  try{ localStorage.setItem(HURRY_INDEX_KEY, String(i+1)); }catch(e){}
+  return line;
+}
 function showHurryPopup(){
   var old=document.getElementById("hurryMask"); if(old) old.remove();
+  var line=nextHurryLine();
   var m=document.createElement("div");
   m.className="egg-mask"; m.id="hurryMask"; m.setAttribute("data-hurry","1");
-  m.innerHTML='<div class="egg-card" role="dialog" aria-modal="true"><div class="egg-line">我知你好急但先唔好急</div><button type="button" class="btn" id="hurryClose">知道了</button></div>';
+  m.innerHTML='<div class="egg-card" role="dialog" aria-modal="true"><div class="egg-line" id="hurryLine">'+escapeHtml(line)+'</div><button type="button" class="btn" id="hurryClose">知道了</button></div>';
   document.body.appendChild(m);
   m.querySelector("#hurryClose").onclick=function(){ m.remove(); };
   m.onclick=function(ev){ if(ev.target===m) m.remove(); };
