@@ -668,28 +668,117 @@ function checkWrongClearedBadge(){
     state.badges.wrongClear=1; save();
   }
 }
-function weightedShuffle(arr, mode){
-  // higher weight for weak texts / modes
-  var scored=arr.map(function(x){
-    var w=1+(state.weak.text[x.t]||0)*0.35;
-    if(mode && mode!=="mix") w += (state.weak.mode[mode]||0)*0.05;
-    // also boost if currently in wrong book
-    var bm = x._bank || mode;
-    if(state.wrong[qKey(bm||mode, x)]) w += 1.2;
-    return {x:x, w:w, r:Math.random()*w};
+function eligiblePool(arr, n, mode, skipAnswered){
+  if(skipAnswered) return arr.filter(function(x){return !isAnswered(mode,x)});
+  var fresh=arr.filter(function(x){return !isAnswered(mode,x)});
+  return fresh.length>=n ? fresh.slice() : arr.slice();
+}
+function groupByPassage(arr){
+  var map={}, ids=[];
+  arr.forEach(function(x){
+    var id=String(x.t);
+    if(!map[id]){ map[id]=[]; ids.push(id); }
+    map[id].push(x);
   });
-  scored.sort(function(a,b){return b.r-a.r});
-  return scored.map(function(s){return s.x});
+  return {map:map, ids:ids};
+}
+// 先打亂篇章次序，再打亂各篇內題目，然後輪流每篇抽一題，最後再打亂抽出的題目
+function takeAcrossPassages(arr, n, prepareGroup){
+  n=Math.min(n||0, arr.length);
+  if(n<=0) return [];
+  var g=groupByPassage(arr);
+  shuffle(g.ids);
+  g.ids.forEach(function(id){
+    if(prepareGroup) prepareGroup(g.map[id]);
+    else shuffle(g.map[id]);
+  });
+  var cursor={}, remaining=g.ids.slice(), out=[];
+  remaining.forEach(function(id){ cursor[id]=0; });
+  while(out.length<n && remaining.length){
+    var next=[];
+    for(var i=0;i<remaining.length && out.length<n;i++){
+      var id=remaining[i], list=g.map[id], p=cursor[id];
+      if(p<list.length){
+        out.push(list[p]);
+        cursor[id]=p+1;
+        if(cursor[id]<list.length) next.push(id);
+      }
+    }
+    remaining=next;
+  }
+  return shuffle(out);
+}
+function itemBank(x){ return x._bank || detectBank(x); }
+function takeMixAcrossPassages(arr, n, per){
+  n=Math.min(n||0, arr.length);
+  if(n<=0) return [];
+  var quota={yuyi:per[0]||0, ci:per[1]||0, nei:per[2]||0, shou:per[3]||0};
+  var g=groupByPassage(arr);
+  shuffle(g.ids);
+  g.ids.forEach(function(id){ shuffle(g.map[id]); });
+  var used={}, out=[];
+  function keyOf(x){ return itemBank(x)+"|"+x.t+"|"+x.q; }
+  function unusedIn(id, needQuota){
+    var list=g.map[id];
+    for(var i=0;i<list.length;i++){
+      var x=list[i];
+      if(used[keyOf(x)]) continue;
+      if(needQuota && !(quota[itemBank(x)]>0)) continue;
+      return true;
+    }
+    return false;
+  }
+  function pickFrom(id, needQuota){
+    var list=g.map[id];
+    for(var i=0;i<list.length;i++){
+      var x=list[i], b=itemBank(x), k=keyOf(x);
+      if(used[k]) continue;
+      if(needQuota && !(quota[b]>0)) continue;
+      used[k]=1;
+      if(quota[b]>0) quota[b]--;
+      return x;
+    }
+    return null;
+  }
+  function round(needQuota){
+    var remaining=g.ids.filter(function(id){ return unusedIn(id, needQuota); });
+    while(out.length<n && remaining.length){
+      var next=[], took=false;
+      for(var i=0;i<remaining.length && out.length<n;i++){
+        var id=remaining[i];
+        var x=pickFrom(id, needQuota);
+        if(x){ out.push(x); took=true; }
+        if(unusedIn(id, needQuota)) next.push(id);
+      }
+      remaining=next;
+      if(!took) break;
+    }
+  }
+  round(true);
+  if(out.length<n) round(false);
+  return shuffle(out);
+}
+function isWrongQuestion(x){
+  var banks=["yuyi","ci","nei","shou"];
+  if(x._bank && state.wrong[qKey(x._bank, x)]) return true;
+  for(var i=0;i<banks.length;i++){ if(state.wrong[qKey(banks[i], x)]) return true; }
+  return false;
+}
+function orderDailyPassage(list){
+  var wrong=[], fresh=[], rest=[];
+  list.forEach(function(x){
+    var bm=itemBank(x);
+    if(isWrongQuestion(x)) wrong.push(x);
+    else if(!isAnswered(bm,x) && !isAnswered("mix",x)) fresh.push(x);
+    else rest.push(x);
+  });
+  shuffle(wrong); shuffle(fresh); shuffle(rest);
+  list.length=0;
+  wrong.concat(fresh, rest).forEach(function(x){ list.push(x); });
 }
 function pick(arr,n,mode,skipAnswered){
-  var pool;
-  if(skipAnswered) pool=arr.filter(function(x){return !isAnswered(mode,x)});
-  else {
-    var fresh=arr.filter(function(x){return !isAnswered(mode,x)});
-    pool = fresh.length>=n ? fresh.slice() : arr.slice();
-  }
-  pool = weightedShuffle(pool, mode);
-  return pool.slice(0, Math.min(n, pool.length));
+  var pool=eligiblePool(arr, n, mode, skipAnswered);
+  return takeAcrossPassages(pool, Math.min(n, pool.length));
 }
 function snapshotItem(mode, item){
   return {mode:mode, t:item.t, q:item.q, a:item.a, o:item.o.slice(), e:item.e||"", oe:item.oe||null, p:item.p||null};
@@ -786,7 +875,7 @@ function home(){
   var html = '<div class="card">';
   html += '<div class="pill">十六篇</div><div class="pill">所選範圍 '+total+' 題</div>';
   if(dayStreak) html += '<div class="pill">連練 '+dayStreak+' 日</div>';
-  html += '<p class="meta">勾選篇章後選題型。同一輪連續答錯三題就結束該輪；每輪有一次提示。答錯入錯題本，答對一次先移出，連續答對兩次才算掌握。</p>';
+  html += '<p class="meta">勾選篇章後選題型。本輪十題或以下時，連續答錯三題就結束該輪；超過十題時，第一次連續答錯三題會先警告，再連續答錯三題才結束。每輪有一次提示。答錯入錯題本，答對一次先移出，連續答對兩次才算掌握。</p>';
 
   // badges
   var bl=badgeList();
@@ -925,16 +1014,19 @@ function buildRoundItems(mode){
     if(!active.length) return [];
     var base=Math.floor(target/active.length); var rem=target-base*active.length;
     active.forEach(function(i,idx){ per[i]=base+(idx<rem?1:0); });
-    var parts=[];
-    for(var i=0;i<4;i++){ if(!per[i]) continue; parts=parts.concat(pick(pools[i], per[i], "mix", skip)); }
-    shuffle(parts);
+    var tagged=[], typeNames=["yuyi","ci","nei","shou"];
+    for(var i=0;i<4;i++){
+      if(!per[i]) continue;
+      eligiblePool(pools[i], per[i], "mix", skip).forEach(function(x){
+        tagged.push(Object.assign({_bank:typeNames[i]}, x));
+      });
+    }
+    var parts=takeMixAcrossPassages(tagged, target, per);
     if(parts.length>target) parts=parts.slice(0,target);
     if(!skip && parts.length<target){
       var used={}; parts.forEach(function(x){used[qKey("mix",x)]=1});
-      var rest=[]; ["yuyi","ci","nei","shou"].forEach(function(m){ filterBank(BANKS[m]).forEach(function(x){ if(!used[qKey("mix",x)]) rest.push(x); }); });
-      rest=weightedShuffle(rest,"mix");
-      for(var k=0;k<rest.length && parts.length<target;k++){ parts.push(rest[k]); used[qKey("mix",rest[k])]=1; }
-      shuffle(parts);
+      var rest=[]; ["yuyi","ci","nei","shou"].forEach(function(m){ filterBank(BANKS[m]).forEach(function(x){ if(!used[qKey("mix",x)]) rest.push(Object.assign({_bank:m}, x)); }); });
+      parts=parts.concat(takeAcrossPassages(rest, target-parts.length));
     }
     return shuffle(parts);
   }
@@ -945,7 +1037,7 @@ function buildRoundItems(mode){
     if(available.length<target){ roundNotice="未做過的題只剩 "+available.length+" 題（少於所選每輪 "+(state.roundSize==="all"?"全部":state.roundSize)+" 題），本輪只出剩下未做過的題。"; target=available.length; }
     return shuffle(pick(bank,target,mode,true));
   }
-  // 弱項加權只影響抽中哪些題；顯示次序一律隨機
+  // 跨篇輪流抽題後再打亂顯示次序
   if(bank.length<=target) return shuffle(bank.slice());
   return shuffle(pick(bank,target,mode,false));
 }
@@ -990,40 +1082,24 @@ function dailyPoolKeys(){
 }
 
 function pickDaily(want, blocked){
-  // 優先錯題，其次未做過的題，再補其他已選篇章的題；blocked 內的題不出
-  var items=[], used={};
-  Object.keys(blocked).forEach(function(k){ used[k]=1; });
-  var wrongEntries=Object.keys(state.wrong).map(function(k){return state.wrong[k]});
-  shuffle(wrongEntries);
-  wrongEntries.forEach(function(w){
-    if(items.length>=want) return;
-    if(!recordInSelection(selectedSet(), w)) return;
-    var key=w.t+"|"+w.q; if(used[key]) return;
-    used[key]=1;
-    items.push({t:w.t,q:w.q,a:w.a,o:(w.o||[]).slice(),e:w.e||"",oe:w.oe||null,_bank:w.mode,_from:"daily"});
-  });
-  var rest=[];
+  // 跨篇輪流抽題；同一篇內優先錯題，其次未做過的題。blocked 內的題不出
+  var pool=[], used={};
+  Object.keys(blocked||{}).forEach(function(k){ used[k]=1; });
   ["ci","nei","shou","yuyi"].forEach(function(m){
     filterBank(BANKS[m]).forEach(function(x){
       var key=x.t+"|"+x.q; if(used[key]) return;
-      if(!isAnswered(m,x) && !isAnswered("mix",x)) rest.push(Object.assign({_bank:m,_from:"daily"}, x));
+      used[key]=1;
+      pool.push(Object.assign({_bank:m,_from:"daily"}, x));
     });
   });
-  rest=weightedShuffle(rest,"mix");
-  for(var i=0;i<rest.length && items.length<want;i++){
-    var key=rest[i].t+"|"+rest[i].q; if(used[key]) continue;
-    used[key]=1; items.push(rest[i]);
-  }
-  if(items.length<want){
-    var any=[];
-    ["ci","nei","shou","yuyi"].forEach(function(m){ filterBank(BANKS[m]).forEach(function(x){ var key=x.t+"|"+x.q; if(!used[key]) any.push(Object.assign({_bank:m,_from:"daily"},x)); }); });
-    shuffle(any);
-    for(var j=0;j<any.length && items.length<want;j++){
-      var k2=any[j].t+"|"+any[j].q; if(used[k2]) continue;
-      used[k2]=1; items.push(any[j]);
-    }
-  }
-  return shuffle(items);
+  Object.keys(state.wrong).forEach(function(k){
+    var w=state.wrong[k];
+    if(!recordInSelection(selectedSet(), w)) return;
+    var key=w.t+"|"+w.q; if(used[key]) return;
+    used[key]=1;
+    pool.push({t:w.t,q:w.q,a:w.a,o:(w.o||[]).slice(),e:w.e||"",oe:w.oe||null,_bank:w.mode,_from:"daily"});
+  });
+  return takeAcrossPassages(pool, Math.min(want, pool.length), orderDailyPassage);
 }
 
 function startDaily(){
@@ -1053,7 +1129,7 @@ function beginPlay(mode, items, notice, isDaily){
   playCtx={
     mode:mode, hintLeft:1,
     streak:0, bestStreak:0, bonusScore:0, isDaily:!!isDaily,
-    wrongStreak:0, endedByWrongStreak:false
+    wrongStreak:0, endedByWrongStreak:false, wrongWarnGiven:false
   };
   play(mode, items, 0, [], notice||"");
 }
@@ -1171,7 +1247,7 @@ function renderOptionExplains(item, opts, bmode){
 function play(mode, items, idx, log, notice){
   eggClearToast();
   if(!playCtx) beginPlay(mode, items, notice, false);
-  if(playCtx.endedByWrongStreak || (playCtx.wrongStreak||0)>=WRONG_STREAK_END){ playCtx.endedByWrongStreak=true; return result(mode, items, log); }
+  if(playCtx.endedByWrongStreak || shouldEndOnWrongStreak(items)){ playCtx.endedByWrongStreak=true; return result(mode, items, log); }
   if(idx>=items.length){ return result(mode, items, log); }
   var it=items[idx];
   var bmode=bankOf(it, mode);
@@ -1253,8 +1329,15 @@ function play(mode, items, idx, log, notice){
     try{ n.scrollIntoView({block:"nearest", inline:"nearest"}); }catch(e){ try{ n.scrollIntoView(false); }catch(e2){} }
     var hint=app.querySelector("#hintBtn"); if(hint) hint.disabled=true;
     if((playCtx.wrongStreak||0)>=WRONG_STREAK_END){
-      n.textContent="查看結果";
-      n.onclick=function(){ playCtx.endedByWrongStreak=true; result(mode, items, log); };
+      if(items.length>10 && !playCtx.wrongWarnGiven){
+        playCtx.wrongWarnGiven=true;
+        playCtx.wrongStreak=0;
+        fb.innerHTML=head+'<div class="notice" id="wrongWarn" role="status">第一次警告：已連續答錯三題。再連續答錯三題就會停止本輪。</div>';
+        n.onclick=function(){ play(mode, items, idx+1, log, notice); };
+      } else {
+        n.textContent="查看結果";
+        n.onclick=function(){ playCtx.endedByWrongStreak=true; result(mode, items, log); };
+      }
     } else {
       n.onclick=function(){ play(mode, items, idx+1, log, notice); };
     }
@@ -1555,6 +1638,11 @@ function nextHurryLine(){
   var line=HURRY_LINES[i % HURRY_LINES.length];
   try{ localStorage.setItem(HURRY_INDEX_KEY, String(i+1)); }catch(e){}
   return line;
+}
+function shouldEndOnWrongStreak(items){
+  if(!playCtx || (playCtx.wrongStreak||0)<WRONG_STREAK_END) return false;
+  if(items && items.length>10 && !playCtx.wrongWarnGiven) return false;
+  return true;
 }
 function showHurryPopup(){
   var old=document.getElementById("hurryMask"); if(old) old.remove();
